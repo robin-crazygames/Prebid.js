@@ -40,6 +40,52 @@ describe('equativUtils', () => {
       expect(result.banner.pos).to.equal(1);
       expect(result.banner.topframe).to.equal(1);
     });
+
+    it('should only request floors for media types present on the imp', () => {
+      bid.getFloor = sinon.stub().returns({ floor: 1 });
+
+      equativUtils.prepareSplitImps([imp], bid, 'USD', {}, 'eqtv');
+
+      sinon.assert.calledOnce(bid.getFloor);
+      sinon.assert.calledWithMatch(bid.getFloor, { mediaType: 'banner', size: [10, 10] });
+    });
+
+    it('should split a multi-format imp by floor and request one floor per media type/size', () => {
+      bid.getFloor = sinon.stub().callsFake(({ mediaType }) => ({ floor: { banner: 1, native: 2, video: 1 }[mediaType] }));
+      const multiImp = {
+        ...imp,
+        native: { request: '{}' },
+        video: { w: 640, h: 480, mimes: ['video/mp4'] }
+      };
+      const impIdMap = {};
+
+      const result = equativUtils.prepareSplitImps([multiImp], bid, 'USD', impIdMap, 'eqtv');
+
+      expect(bid.getFloor.callCount).to.equal(3);
+      sinon.assert.calledWithMatch(bid.getFloor, { mediaType: 'video', size: [640, 480] });
+      expect(result).to.have.lengthOf(2);
+      expect(result[0]).to.include({ bidfloor: 1 });
+      expect(result[0].banner).to.deep.equal({ format: [{ w: 10, h: 10 }] });
+      expect(result[0].video).to.deep.equal(multiImp.video);
+      expect(result[0].native).to.be.undefined;
+      expect(result[1]).to.include({ bidfloor: 2 });
+      expect(result[1].native).to.deep.equal(multiImp.native);
+      expect(result[1].banner).to.be.undefined;
+      expect(result[1].video).to.be.undefined;
+      result.forEach(r => expect(impIdMap[r.id]).to.equal('abcd1234'));
+    });
+
+    it('should request only the video floor for a video-only imp', () => {
+      bid.getFloor = sinon.stub().returns({ floor: 3 });
+      const videoImp = { id: 'v1', video: { w: 300, h: 250 } };
+
+      const result = equativUtils.prepareSplitImps([videoImp], bid, 'USD', {}, 'eqtv');
+
+      sinon.assert.calledOnce(bid.getFloor);
+      sinon.assert.calledWithMatch(bid.getFloor, { mediaType: 'video', size: [300, 250] });
+      expect(result).to.have.lengthOf(1);
+      expect(result[0].bidfloor).to.equal(3);
+    });
   });
 
   describe('handleCookieSync', () => {

@@ -126,8 +126,13 @@ export function prepareSplitImps(imps, bid, currency, impIdMap, adapter) {
       item.banner.format.forEach(format => updateFloorMap('banner', 'bannerTemp', format?.w, format?.h));
     }
 
-    updateFloorMap('native', 'nativeTemp');
-    updateFloorMap('video', 'videoTemp', item.video?.w, item.video?.h);
+    if (item.native) {
+      updateFloorMap('native', 'nativeTemp');
+    }
+
+    if (item.video) {
+      updateFloorMap('video', 'videoTemp', item.video.w, item.video.h);
+    }
 
     Object.values(floorMap).forEach(obj => {
       [
