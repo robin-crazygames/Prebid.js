@@ -868,7 +868,6 @@ describe('Equativ bid adapter tests', () => {
     it('should send feedback data when lost', () => {
       const bidId = 'abcd1234';
       const cpm = 3.7;
-      const impIdMap = getImpIdMap();
       const token = 'y7hd87dw8';
       const RESPONSE_WITH_FEEDBACK = {
         body: {
@@ -878,8 +877,7 @@ describe('Equativ bid adapter tests', () => {
                 {
                   ext: {
                     feedback_token: token
-                  },
-                  impid: Object.keys(impIdMap).find(key => impIdMap[key] === bidId)
+                  }
                 }
               ]
             }
@@ -891,6 +889,9 @@ describe('Equativ bid adapter tests', () => {
         DEFAULT_BANNER_BID_REQUESTS,
         DEFAULT_BANNER_BIDDER_REQUEST
       )[0];
+
+      const impIdMap = getImpIdMap(request.data);
+      RESPONSE_WITH_FEEDBACK.body.seatbid[0].bid[0].impid = Object.keys(impIdMap).find(key => impIdMap[key] === bidId);
 
       spec.interpretResponse(RESPONSE_WITH_FEEDBACK, request);
 
@@ -924,7 +925,6 @@ describe('Equativ bid adapter tests', () => {
     it('should send feedback data when won', () => {
       const bidId = 'abcd1234';
       const cpm = 2.34;
-      const impIdMap = getImpIdMap();
       const token = '87187y83';
       const RESPONSE_WITH_FEEDBACK = {
         body: {
@@ -934,8 +934,7 @@ describe('Equativ bid adapter tests', () => {
                 {
                   ext: {
                     feedback_token: token
-                  },
-                  impid: Object.keys(impIdMap).find(key => impIdMap[key] === bidId)
+                  }
                 }
               ]
             }
@@ -947,6 +946,9 @@ describe('Equativ bid adapter tests', () => {
         DEFAULT_BANNER_BID_REQUESTS,
         DEFAULT_BANNER_BIDDER_REQUEST
       )[0];
+
+      const impIdMap = getImpIdMap(request.data);
+      RESPONSE_WITH_FEEDBACK.body.seatbid[0].bid[0].impid = Object.keys(impIdMap).find(key => impIdMap[key] === bidId);
 
       spec.interpretResponse(RESPONSE_WITH_FEEDBACK, request);
 
@@ -974,6 +976,43 @@ describe('Equativ bid adapter tests', () => {
         feedback_token: token,
         loss: 0,
         price: cpm
+      });
+    });
+
+    it('should only keep the most recent feedback tokens', () => {
+      const respondWithToken = (bidId) => {
+        const bid = { ...DEFAULT_BANNER_BID_REQUESTS[0], bidId };
+        const request = spec.buildRequests([bid], { ...DEFAULT_BANNER_BIDDER_REQUEST, bids: [bid] })[0];
+        const impIdMap = getImpIdMap(request.data);
+        spec.interpretResponse({
+          body: {
+            seatbid: [{
+              bid: [{
+                ext: { feedback_token: `token-${bidId}` },
+                impid: Object.keys(impIdMap).find(key => impIdMap[key] === bidId)
+              }]
+            }]
+          }
+        }, request);
+      };
+
+      for (let i = 0; i <= 100; i++) {
+        respondWithToken(`bid-${i}`);
+      }
+
+      const buildWithInfo = (bidId) => spec.buildRequests(
+        DEFAULT_BANNER_BID_REQUESTS,
+        {
+          ...DEFAULT_BANNER_BIDDER_REQUEST,
+          ortb2: { ext: { prebid: { previousauctioninfo: [{ bidId, bidderCpm: 1, highestBidCpm: 1 }] } } }
+        }
+      )[0];
+
+      expect(buildWithInfo('bid-0').data.ext).to.not.have.property('bid_feedback');
+      expect(buildWithInfo('bid-100').data.ext.bid_feedback).to.deep.equal({
+        feedback_token: 'token-bid-100',
+        loss: 0,
+        price: 1
       });
     });
 
@@ -1104,6 +1143,22 @@ describe('Equativ bid adapter tests', () => {
   });
 
   describe('interpretResponse', () => {
+    it('should keep split imp ids separate per request', () => {
+      const [first] = spec.buildRequests(DEFAULT_BANNER_BID_REQUESTS, DEFAULT_BANNER_BIDDER_REQUEST);
+      const [second] = spec.buildRequests(DEFAULT_BANNER_BID_REQUESTS, DEFAULT_BANNER_BIDDER_REQUEST);
+      const firstSplitId = first.data.imp[0].id;
+
+      expect(getImpIdMap(first.data)).to.deep.equal({ [firstSplitId]: 'abcd1234' });
+      expect(getImpIdMap(second.data)).to.not.have.property(firstSplitId);
+
+      const result = spec.interpretResponse({
+        body: { seatbid: [{ bid: [{ impid: firstSplitId, price: 1, mtype: 1, adm: '<div></div>' }] }] }
+      }, first);
+
+      expect(first.data.imp[0].id).to.equal('abcd1234');
+      expect(result.bids[0].requestId).to.equal('abcd1234');
+    });
+
     it('should return data returned by ORTB converter', () => {
       const request = spec.buildRequests(
         DEFAULT_BANNER_BID_REQUESTS,
@@ -1145,7 +1200,7 @@ describe('Equativ bid adapter tests', () => {
 
       const response = utils.deepClone(SAMPLE_RESPONSE);
       const bidId = 'abcd1234';
-      const impIdMap = getImpIdMap();
+      const impIdMap = getImpIdMap(request.data);
 
       response.body.seatbid[0].bid[0].impid = Object.keys(impIdMap).find(key => impIdMap[key] === bidId);
       response.body.seatbid[0].bid[0].exp = 120;
@@ -1192,7 +1247,7 @@ describe('Equativ bid adapter tests', () => {
           }
         };
 
-        const impIdMap = getImpIdMap();
+        const impIdMap = getImpIdMap(request.data);
         response.body.seatbid[0].bid[0].impid = Object.keys(impIdMap).find(key => impIdMap[key] === bidId);
         const bid = spec.interpretResponse(response, request).bids[0];
 
@@ -1236,7 +1291,7 @@ describe('Equativ bid adapter tests', () => {
           }
         };
 
-        const impIdMap = getImpIdMap();
+        const impIdMap = getImpIdMap(request.data);
         response.body.seatbid[0].bid[0].impid = Object.keys(impIdMap).find(key => impIdMap[key] === bidId);
 
         const bid = spec.interpretResponse(response, request).bids[0];

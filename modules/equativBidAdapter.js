@@ -17,17 +17,24 @@ const DEFAULT_TTL = 300;
 const LOG_PREFIX = 'Equativ:';
 const OUTSTREAM_RENDERER_URL = 'https://apps.sascdn.com/diff/video-outstream/equativ-video-outstream.js';
 
+// previousAuctionInfo only reports the most recent bids (maxQueueLength, 10 by default), so older
+// feedback tokens can never be matched; the cap keeps them from accumulating.
+const MAX_FEEDBACK_TOKENS = 100;
+
 let feedbackArray = [];
-let impIdMap = {};
 let networkId = 0;
-let tokens = {};
+const tokens = new Map();
+// Keyed by the ORTB request so each split-imp id map is released along with its request,
+// including requests that never get a response.
+const impIdMaps = new WeakMap();
 
 /**
- * Gets value of the local variable impIdMap
- * @returns {*} Value of impIdMap
+ * Gets the split imp id -> original imp id map of an ORTB request
+ * @param {*} requestData An ORTB request built by this adapter
+ * @returns {*} The imp id map, if any
  */
-export function getImpIdMap() {
-  return impIdMap;
+export function getImpIdMap(requestData) {
+  return impIdMaps.get(requestData);
 }
 
 /**
@@ -49,16 +56,20 @@ function isValid(bidReq) {
 function updateFeedbackData(req) {
   if (req?.ext?.prebid?.previousauctioninfo) {
     req.ext.prebid.previousauctioninfo.forEach(info => {
-      if (tokens[info?.bidId]) {
+      if (tokens.has(info?.bidId)) {
         feedbackArray.push({
-          feedback_token: tokens[info.bidId],
+          feedback_token: tokens.get(info.bidId),
           loss: info.bidderCpm === info.highestBidCpm ? 0 : 102,
           price: info.highestBidCpm
         });
 
-        delete tokens[info.bidId];
+        tokens.delete(info.bidId);
       }
     });
+
+    if (feedbackArray.length > MAX_FEEDBACK_TOKENS) {
+      feedbackArray.splice(0, feedbackArray.length - MAX_FEEDBACK_TOKENS);
+    }
 
     delete req.ext.prebid;
   }
@@ -130,6 +141,8 @@ export const spec = {
    * @returns {Bid[]}
    */
   interpretResponse: (serverResponse, bidRequest) => {
+    const impIdMap = impIdMaps.get(bidRequest.data) || {};
+
     if (bidRequest.data?.imp?.length) {
       bidRequest.data.imp.forEach(imp => {
         imp.id = impIdMap[imp.id];
@@ -143,8 +156,13 @@ export const spec = {
           seat.bid.forEach(bid => {
             bid.impid = impIdMap[bid.impid];
 
-            if (deepAccess(bid, 'ext.feedback_token')) {
-              tokens[bid.impid] = bid.ext.feedback_token;
+            if (bid.impid && deepAccess(bid, 'ext.feedback_token')) {
+              tokens.delete(bid.impid);
+              tokens.set(bid.impid, bid.ext.feedback_token);
+
+              if (tokens.size > MAX_FEEDBACK_TOKENS) {
+                tokens.delete(tokens.keys().next().value);
+              }
             }
 
             bid.ttl = typeof bid.exp === 'number' && bid.exp > 0 ? bid.exp : DEFAULT_TTL;
@@ -248,9 +266,11 @@ export const converter = ortbConverter({
   request(buildRequest, imps, bidderRequest, context) {
     const bid = context.bidRequests[0];
     const currency = config.getConfig('currency.adServerCurrency') || 'USD';
+    const impIdMap = {};
     const splitImps = prepareSplitImps(imps, bid, currency, impIdMap, 'eqtv');
 
     let req = buildRequest(splitImps, bidderRequest, context);
+    impIdMaps.set(req, impIdMap);
 
     if (!splitImps?.length) {
       return req;
