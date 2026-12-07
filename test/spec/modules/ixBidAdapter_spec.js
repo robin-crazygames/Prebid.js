@@ -2129,6 +2129,21 @@ describe('IndexexchangeAdapter', function () {
       expect(request.options.withCredentials).to.equal(true);
     });
 
+    it('should return a single request containing the impressions of every ad unit', function () {
+      const bids = [DEFAULT_BANNER_VALID_BID[0], DEFAULT_VIDEO_VALID_BID[0]];
+      const requests = spec.buildRequests(bids, DEFAULT_OPTION);
+      expect(requests).to.have.lengthOf(1);
+      expect(requests[0].data.imp.map(imp => imp.id)).to.have.members(bids.map(bid => bid.bidId));
+    });
+
+    it('should not share request data between buildRequests calls', function () {
+      const first = spec.buildRequests(DEFAULT_BANNER_VALID_BID, DEFAULT_OPTION)[0];
+      const second = spec.buildRequests(DEFAULT_BANNER_VALID_BID, DEFAULT_OPTION)[0];
+      expect(first.data).to.not.equal(second.data);
+      expect(first.data.imp).to.not.equal(second.data.imp);
+      expect(first.data).to.deep.equal(second.data);
+    });
+
     it('auction type should be set correctly', function () {
       const at = payloadData.at;
       expect(at).to.equal(1);

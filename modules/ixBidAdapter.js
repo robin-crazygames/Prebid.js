@@ -754,19 +754,17 @@ function buildRequest(validBidRequests, bidderRequest, impressions, version) {
         exchangeUrl += siteID !== 0 ? '&' : '';
         exchangeUrl += `p=${config.getConfig('exchangeId')}`;
       }
+      // r is only pushed for the last ad unit and is not touched afterwards, so it does not need to be cloned
       requests.push({
         method: 'POST',
         url: exchangeUrl,
-        data: deepClone(r),
+        data: r,
         options: {
           contentType: 'text/plain',
           withCredentials: true
         },
         validBidRequests
       });
-
-      r.imp = [];
-      isFpdAdded = false;
     }
   }
 
