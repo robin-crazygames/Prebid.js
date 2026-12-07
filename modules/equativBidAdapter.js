@@ -42,6 +42,16 @@ function isValid(bidReq) {
 }
 
 /**
+ * Resolves where the publisher (network) id of a bid comes from and its value
+ * @param {*} bid A bid request object
+ * @returns {{env: string, networkId: *}}
+ */
+function getNetworkInfo(bid) {
+  const env = ['ortb2.site.publisher', 'ortb2.app.publisher', 'ortb2.dooh.publisher'].find(propPath => deepAccess(bid, propPath)) || 'ortb2.site.publisher';
+  return { env, networkId: deepAccess(bid, env + '.id') || deepAccess(bid, 'params.networkId') };
+}
+
+/**
  * Updates bid request with data from previous auction
  * @param {*} req A bid request object to be updated
  * @returns {*} Updated bid request object
@@ -90,6 +100,7 @@ export const spec = {
     }
 
     const requests = [];
+    const bidsByNetwork = new Map();
 
     bidRequests.forEach(bid => {
       if (!isValid(bid)) {
@@ -97,20 +108,33 @@ export const spec = {
         return;
       }
 
-      const data = converter.toORTB({ bidRequests: [bid], bidderRequest });
+      const { networkId } = getNetworkInfo(bid);
+      if (!bidsByNetwork.has(networkId)) {
+        bidsByNetwork.set(networkId, []);
+      }
+      bidsByNetwork.get(networkId).push(bid);
+    });
+
+    bidsByNetwork.forEach(bids => {
+      const bidIds = bids.map(bid => bid.bidId);
+      const data = converter.toORTB({ bidRequests: bids, bidderRequest });
 
       if (!data) {
-        logWarn(`${LOG_PREFIX} Skipping bid: converter returned empty data.`, bid.bidId);
+        logWarn(`${LOG_PREFIX} Skipping bids: converter returned empty data.`, bidIds);
         return;
       }
 
       if (!data.id) {
-        logWarn(`${LOG_PREFIX} Skipping bid: request is missing required id field.`, bid.bidId);
+        logWarn(`${LOG_PREFIX} Skipping bids: request is missing required id field.`, bidIds);
         return;
       }
 
+      const bidIdsWithImps = new Set((data.imp || []).map(imp => impIdMap[imp.id]));
+      bidIds
+        .filter(bidId => !bidIdsWithImps.has(bidId))
+        .forEach(bidId => logWarn(`${LOG_PREFIX} Skipping bid: no valid impressions after processing.`, bidId));
+
       if (!data.imp?.length) {
-        logWarn(`${LOG_PREFIX} Skipping bid: no valid impressions after processing.`, bid.bidId);
         return;
       }
 
@@ -248,7 +272,10 @@ export const converter = ortbConverter({
   request(buildRequest, imps, bidderRequest, context) {
     const bid = context.bidRequests[0];
     const currency = config.getConfig('currency.adServerCurrency') || 'USD';
-    const splitImps = prepareSplitImps(imps, bid, currency, impIdMap, 'eqtv');
+    // floors must come from the bid request each imp was built from
+    const splitImps = imps.flatMap(imp =>
+      prepareSplitImps([imp], context.impContext?.[imp.id]?.bidRequest || bid, currency, impIdMap, 'eqtv')
+    );
 
     let req = buildRequest(splitImps, bidderRequest, context);
 
@@ -256,22 +283,24 @@ export const converter = ortbConverter({
       return req;
     }
 
-    let env = ['ortb2.site.publisher', 'ortb2.app.publisher', 'ortb2.dooh.publisher'].find(propPath => deepAccess(bid, propPath)) || 'ortb2.site.publisher';
-    networkId = deepAccess(bid, env + '.id') || deepAccess(bid, 'params.networkId');
-    deepSetValue(req, env.replace('ortb2.', '') + '.id', networkId);
+    const networkInfo = getNetworkInfo(bid);
+    networkId = networkInfo.networkId;
+    deepSetValue(req, networkInfo.env.replace('ortb2.', '') + '.id', networkId);
 
-    [
-      { path: 'mediaTypes.video', props: ['mimes', 'placement'] },
-      { path: 'ortb2Imp.audio', props: ['mimes'] },
-      { path: 'mediaTypes.native.ortb', props: ['privacy', 'plcmttype', 'eventtrackers'] },
-    ].forEach(({ path, props }) => {
-      if (deepAccess(bid, path)) {
-        props.forEach(prop => {
-          if (!deepAccess(bid, `${path}.${prop}`)) {
-            logWarn(`${LOG_PREFIX} Property "${path}.${prop}" is missing from request. Request will proceed, but the use of "${prop}" is strongly encouraged.`, bid.bidId);
-          }
-        });
-      }
+    context.bidRequests.forEach(bidRequest => {
+      [
+        { path: 'mediaTypes.video', props: ['mimes', 'placement'] },
+        { path: 'ortb2Imp.audio', props: ['mimes'] },
+        { path: 'mediaTypes.native.ortb', props: ['privacy', 'plcmttype', 'eventtrackers'] },
+      ].forEach(({ path, props }) => {
+        if (deepAccess(bidRequest, path)) {
+          props.forEach(prop => {
+            if (!deepAccess(bidRequest, `${path}.${prop}`)) {
+              logWarn(`${LOG_PREFIX} Property "${path}.${prop}" is missing from request. Request will proceed, but the use of "${prop}" is strongly encouraged.`, bidRequest.bidId);
+            }
+          });
+        }
+      });
     });
 
     const pid = storage.getDataFromLocalStorage(PID_STORAGE_NAME);

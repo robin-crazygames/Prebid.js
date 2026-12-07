@@ -993,6 +993,98 @@ describe('Equativ bid adapter tests', () => {
       expect(utils.logWarn.args[0][0]).to.satisfy(arg => arg.includes('invalid media types'));
     });
 
+    describe('batching', () => {
+      const makeBid = (bidId, overrides = {}) => ({
+        ...DEFAULT_BANNER_BID_REQUESTS[0],
+        adUnitCode: `unit-${bidId}`,
+        bidId,
+        ...overrides
+      });
+
+      it('should send a single request for all bids of the same network', () => {
+        const bids = [makeBid('bid-a'), makeBid('bid-b'), makeBid('bid-c')];
+
+        const requests = spec.buildRequests(bids, { ...DEFAULT_BANNER_BIDDER_REQUEST, bids });
+
+        expect(requests).to.have.lengthOf(1);
+        expect(requests[0].data.site.publisher.id).to.equal(111);
+        const impIdMap = getImpIdMap();
+        expect(requests[0].data.imp.map(imp => impIdMap[imp.id])).to.deep.equal(['bid-a', 'bid-b', 'bid-c']);
+        expect(requests[0].data.imp.map(imp => imp.tagid)).to.deep.equal(['unit-bid-a', 'unit-bid-b', 'unit-bid-c']);
+      });
+
+      it('should send one request per network', () => {
+        const bids = [
+          makeBid('bid-a'),
+          makeBid('bid-b', { params: { networkId: 222 } }),
+          makeBid('bid-c')
+        ];
+
+        const requests = spec.buildRequests(bids, { ...DEFAULT_BANNER_BIDDER_REQUEST, bids });
+        const impIdMap = getImpIdMap();
+
+        expect(requests).to.have.lengthOf(2);
+        expect(requests[0].data.site.publisher.id).to.equal(111);
+        expect(requests[0].data.imp.map(imp => impIdMap[imp.id])).to.deep.equal(['bid-a', 'bid-c']);
+        expect(requests[1].data.site.publisher.id).to.equal(222);
+        expect(requests[1].data.imp.map(imp => impIdMap[imp.id])).to.deep.equal(['bid-b']);
+      });
+
+      it('should use each bid\'s own floor', () => {
+        const bids = [
+          makeBid('bid-a', { getFloor: () => ({ floor: 1.5 }) }),
+          makeBid('bid-b', { getFloor: () => ({ floor: 2.5 }) })
+        ];
+
+        const [request] = spec.buildRequests(bids, { ...DEFAULT_BANNER_BIDDER_REQUEST, bids });
+        const impIdMap = getImpIdMap();
+
+        expect(request.data.imp.map(imp => [impIdMap[imp.id], imp.bidfloor])).to.deep.equal([['bid-a', 1.5], ['bid-b', 2.5]]);
+      });
+
+      it('should map response bids back to their own bid requests', () => {
+        const bids = [makeBid('bid-a'), makeBid('bid-b')];
+        const [request] = spec.buildRequests(bids, { ...DEFAULT_BANNER_BIDDER_REQUEST, bids });
+        const [impA, impB] = request.data.imp.map(imp => imp.id);
+
+        const result = spec.interpretResponse({
+          body: {
+            seatbid: [{
+              bid: [
+                { impid: impB, price: 2, mtype: 1, adm: '<div>b</div>', w: 300, h: 250, crid: 'b' },
+                { impid: impA, price: 1, mtype: 1, adm: '<div>a</div>', w: 300, h: 250, crid: 'a' }
+              ]
+            }]
+          }
+        }, request);
+
+        expect(result.bids.map(bid => [bid.requestId, bid.cpm])).to.deep.equal([['bid-b', 2], ['bid-a', 1]]);
+        expect(request.data.imp.map(imp => imp.id)).to.deep.equal(['bid-a', 'bid-b']);
+      });
+
+      it('should warn about a bid without impressions and still send the others', () => {
+        const bids = [makeBid('bid-a'), makeBid('bid-empty', { mediaTypes: {} })];
+
+        const requests = spec.buildRequests(bids, { ...DEFAULT_BANNER_BIDDER_REQUEST, bids });
+
+        expect(requests).to.have.lengthOf(1);
+        expect(requests[0].data.imp).to.have.lengthOf(1);
+        sinon.assert.calledWithMatch(utils.logWarn, sinon.match('no valid impressions'), 'bid-empty');
+      });
+
+      it('should warn about missing recommended properties of every bid in the request', () => {
+        const bids = [
+          makeBid('bid-a'),
+          makeBid('bid-video', { mediaTypes: { video: { context: 'instream', playerSize: [[640, 480]] } } })
+        ];
+
+        spec.buildRequests(bids, { ...DEFAULT_BANNER_BIDDER_REQUEST, bids });
+
+        sinon.assert.calledWithMatch(utils.logWarn, sinon.match('mediaTypes.video.mimes'), 'bid-video');
+        sinon.assert.calledWithMatch(utils.logWarn, sinon.match('mediaTypes.video.placement'), 'bid-video');
+      });
+    });
+
     it('should skip bid and log warning when converter returns null data', () => {
       // ASSEMBLE
       sandBox.stub(converter, 'toORTB').returns(null);
