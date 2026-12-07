@@ -1,6 +1,8 @@
 import { expect, assert } from 'chai';
 import { spec, EVENTS } from '../../../modules/medianetBidAdapter.js';
-import { POST_ENDPOINT } from '../../../libraries/medianetUtils/constants.js';
+import { POST_ENDPOINT, mnetGlobals } from '../../../libraries/medianetUtils/constants.js';
+import { errorLogger, MAX_ERROR_QUEUE_LENGTH } from '../../../libraries/medianetUtils/logger.js';
+import * as utils from '../../../src/utils.js';
 import { makeSlot } from '../integration/faker/googletag.js';
 import { config } from '../../../src/config.js';
 import { server } from '../../mocks/xhr.js';
@@ -2143,6 +2145,85 @@ describe('Media.net bid adapter', function () {
       spec.onBidderError({ error, bidderRequest: { bids: [bid] } });
       assert.equal(server.requests[0].url, TRUSTEDSTACK_LOG_URL);
       assert.equal(new URLSearchParams(server.requests[0].requestBody).get('event'), EVENTS.BIDDER_ERROR);
+    });
+  });
+
+  describe('medianet.eventLogging config', function () {
+    let bid;
+    beforeEach(function () {
+      bid = {
+        bidder: 'medianet',
+        bidId: 'mnet-4644-442a-b5e0-93f268cf8d19',
+        adUnitCode: 'adUnit-code',
+        timeout: 3000,
+        auctionId: '12a34b56c',
+        cpm: 12.24
+      };
+    });
+    afterEach(function () {
+      config.resetConfig();
+    });
+
+    it('should not send any event logs when eventLogging is false', function () {
+      config.setConfig({ medianet: { eventLogging: false }, enableSendAllBids: false });
+      spec.onTimeout([bid]);
+      spec.onBidWon(bid);
+      spec.onSetTargeting(bid);
+      spec.onBidderError({ error: { reason: { message: 'x' } }, bidderRequest: { bids: [bid] } });
+      assert.equal(server.requests.length, 0);
+    });
+
+    it('should send event logs when eventLogging is true', function () {
+      config.setConfig({ medianet: { eventLogging: true } });
+      spec.onBidWon(bid);
+      assert.equal(server.requests.length, 1);
+    });
+  });
+
+  describe('event log rawobj', function () {
+    it('should serialise the bid without ad and vastXml and leave the bid untouched', function () {
+      const bid = {
+        bidder: 'medianet',
+        auctionId: '12a34b56c',
+        adUnitCode: 'adUnit-code',
+        cpm: 1.5,
+        ad: '<div>creative</div>',
+        vastXml: '<VAST></VAST>',
+        meta: { advertiserDomains: ['example.com'] }
+      };
+      spec.onBidWon(bid);
+      const rawobj = JSON.parse(new URLSearchParams(server.requests[0].requestBody).get('rawobj[]'));
+      expect(rawobj).to.deep.equal({
+        bidder: 'medianet',
+        auctionId: '12a34b56c',
+        adUnitCode: 'adUnit-code',
+        cpm: 1.5,
+        meta: { advertiserDomains: ['example.com'] }
+      });
+      expect(bid.ad).to.equal('<div>creative</div>');
+      expect(bid.vastXml).to.equal('<VAST></VAST>');
+    });
+  });
+
+  describe('medianet errorLogger queue', function () {
+    let originalQueue;
+    beforeEach(function () {
+      originalQueue = mnetGlobals.errorQueue;
+      mnetGlobals.errorQueue = [];
+      sandbox.stub(utils, 'triggerPixel');
+    });
+    afterEach(function () {
+      mnetGlobals.errorQueue = originalQueue;
+    });
+
+    it('should keep only the most recent MAX_ERROR_QUEUE_LENGTH entries', function () {
+      for (let i = 0; i < MAX_ERROR_QUEUE_LENGTH + 5; i++) {
+        errorLogger(`err_${i}`).send();
+      }
+      assert.equal(mnetGlobals.errorQueue.length, MAX_ERROR_QUEUE_LENGTH);
+      assert.include(mnetGlobals.errorQueue[0], '&event=err_5&');
+      assert.include(mnetGlobals.errorQueue[MAX_ERROR_QUEUE_LENGTH - 1], `&event=err_${MAX_ERROR_QUEUE_LENGTH + 4}&`);
+      assert.equal(utils.triggerPixel.callCount, MAX_ERROR_QUEUE_LENGTH + 5);
     });
   });
 

@@ -371,9 +371,7 @@ function getBidData(bid) {
   params.crid = deepAccess(bid, 'params.crid') || deepAccess(bid, 'params.0.crid') || bid.adUnitCode || '';
   params.ext = safeJSONEncode(bid.ext) || '';
 
-  const rawobj = deepClone(bid);
-  delete rawobj.ad;
-  delete rawobj.vastXml;
+  const { ad, vastXml, ...rawobj } = bid;
   params.rawobj = safeJSONEncode(rawobj);
   return params;
 }
@@ -398,6 +396,9 @@ function getLoggingEndpoint(bidder) {
 }
 
 function logEvent(event, data) {
+  if (config.getConfig('medianet.eventLogging') === false) {
+    return;
+  }
   const logData = getLoggingData(data);
   event.cid = customerId;
   const bidder = data?.[0]?.bidder;

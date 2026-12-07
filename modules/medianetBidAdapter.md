@@ -35,6 +35,23 @@ var adUnits = [{
 }];
 ```
 
+# Configuration
+
+## Disabling adapter event logs
+
+By default the adapter sends a log request to Media.net on bid timeout, bid won, bidder error and
+(when `enableSendAllBids` is `false`) set targeting. Publishers can turn these logs off:
+
+```javascript
+pbjs.setConfig({
+  medianet: {
+    eventLogging: false
+  }
+});
+```
+
+This also applies to the `trustedstack` alias.
+
 # Ad Unit and Setup: For Testing (Banner)
 
 ```html

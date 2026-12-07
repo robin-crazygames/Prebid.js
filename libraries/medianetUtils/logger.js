@@ -11,6 +11,9 @@ import { noCredsAjax as ajax, sendBeacon } from '../../src/ajax.js';
 import { getRefererInfo } from '../../src/refererDetection.js';
 import { getGlobal } from '../../src/prebidGlobal.js';
 
+// errorQueue is only read for debugging, so keep it bounded on long-lived pages
+export const MAX_ERROR_QUEUE_LENGTH = 50;
+
 export function shouldLogAPPR(auctionData, adUnitId) {
   const adSlot = auctionData.adSlots[adUnitId];
   return (
@@ -51,6 +54,9 @@ export function errorLogger(event, data = undefined, analytics = true, loggingEn
     }
     const pixelUrl = getUrl();
     mnetGlobals.errorQueue.push(pixelUrl);
+    if (mnetGlobals.errorQueue.length > MAX_ERROR_QUEUE_LENGTH) {
+      mnetGlobals.errorQueue.shift();
+    }
     triggerPixel(pixelUrl);
   }
 
