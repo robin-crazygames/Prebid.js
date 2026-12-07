@@ -160,6 +160,10 @@ export const COOKIE_SYNC_ORIGIN = 'https://apps.smartadserver.com';
 export const COOKIE_SYNC_URL = `${COOKIE_SYNC_ORIGIN}/diff/templates/asset/csync.html`;
 export const PID_STORAGE_NAME = 'eqt_pid';
 
+// Keyed by storage, i.e. one pending listener per calling adapter: getUserSyncs runs after every
+// auction, but the csync iframe asks for consent at most once.
+const pendingConsentRequests = new Map();
+
 /**
  * Handles cookie sync logic
  *
@@ -172,23 +176,34 @@ export const PID_STORAGE_NAME = 'eqt_pid';
  */
 export function handleCookieSync(syncOptions, serverResponses, gdprConsent, networkId, storage) {
   if (syncOptions.iframeEnabled) {
-    window.addEventListener('message', function handler(event) {
-      if (event.origin === COOKIE_SYNC_ORIGIN && event.data.action === 'getConsent') {
-        if (event.source && event.source.postMessage) {
-          event.source.postMessage({
-            action: 'consentResponse',
-            id: event.data.id,
-            consents: gdprConsent.vendorData.vendor.consents
-          }, event.origin);
-        }
+    const pending = pendingConsentRequests.get(storage);
 
-        if (event.data.pid) {
-          storage.setDataInLocalStorage(PID_STORAGE_NAME, event.data.pid);
-        }
+    if (pending) {
+      pending.gdprConsent = gdprConsent;
+    } else {
+      const state = { gdprConsent };
+      const handler = (event) => {
+        if (event.origin === COOKIE_SYNC_ORIGIN && event.data?.action === 'getConsent') {
+          if (event.source && event.source.postMessage) {
+            event.source.postMessage({
+              action: 'consentResponse',
+              id: event.data.id,
+              consents: state.gdprConsent?.vendorData?.vendor?.consents
+            }, event.origin);
+          }
 
-        this.removeEventListener('message', handler);
-      }
-    });
+          if (event.data.pid) {
+            storage.setDataInLocalStorage(PID_STORAGE_NAME, event.data.pid);
+          }
+
+          window.removeEventListener('message', handler);
+          pendingConsentRequests.delete(storage);
+        }
+      };
+
+      pendingConsentRequests.set(storage, state);
+      window.addEventListener('message', handler);
+    }
 
     let url = tryAppendQueryString(COOKIE_SYNC_URL + '?', 'nwid', networkId);
     url = tryAppendQueryString(url, 'gdpr', (gdprConsent?.gdprApplies ? '1' : '0'));

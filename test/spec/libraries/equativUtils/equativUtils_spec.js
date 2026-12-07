@@ -86,6 +86,9 @@ describe('equativUtils', () => {
       });
     });
     afterEach(() => {
+      // release any listener a test left pending so the next test registers its own
+      messageHandler?.({ origin: 'https://apps.smartadserver.com', data: { action: 'getConsent' } });
+      messageHandler = undefined;
       setDataInLocalStorageStub.restore();
       addEventListenerStub.restore();
     });
@@ -181,6 +184,82 @@ describe('equativUtils', () => {
         type: 'iframe',
         url: 'https://apps.smartadserver.com/diff/templates/asset/csync.html?nwid=73&gdpr=0&'
       });
+    });
+
+    it('should keep a single pending listener across repeated syncs and answer with the latest consent', () => {
+      const syncOptions = { iframeEnabled: true };
+      equativUtils.handleCookieSync(syncOptions, SAMPLE_RESPONSE, { gdprApplies: true, vendorData: { vendor: { consents: { 1: true } } } }, 73, storage);
+      equativUtils.handleCookieSync(syncOptions, SAMPLE_RESPONSE, { gdprApplies: true, vendorData: { vendor: { consents: { 45: true } } } }, 73, storage);
+      equativUtils.handleCookieSync(syncOptions, SAMPLE_RESPONSE, { gdprApplies: true, vendorData: { vendor: { consents: { 45: false } } } }, 73, storage);
+
+      expect(addEventListenerStub.withArgs('message').callCount).to.equal(1);
+
+      const postMessage = sinon.stub();
+      messageHandler({
+        origin: 'https://apps.smartadserver.com',
+        data: { action: 'getConsent', id: 'x' },
+        source: { postMessage }
+      });
+
+      sinon.assert.calledOnceWithExactly(postMessage, {
+        action: 'consentResponse',
+        id: 'x',
+        consents: { 45: false }
+      }, 'https://apps.smartadserver.com');
+    });
+
+    it('should register a new listener once the pending one has been answered', () => {
+      const syncOptions = { iframeEnabled: true };
+      const removeEventListenerSpy = sinon.spy(window, 'removeEventListener');
+
+      try {
+        equativUtils.handleCookieSync(syncOptions, SAMPLE_RESPONSE, {}, 73, storage);
+        const firstHandler = messageHandler;
+        firstHandler({ origin: 'https://apps.smartadserver.com', data: { action: 'getConsent' } });
+
+        sinon.assert.calledWith(removeEventListenerSpy, 'message', firstHandler);
+
+        equativUtils.handleCookieSync(syncOptions, SAMPLE_RESPONSE, {}, 73, storage);
+
+        expect(addEventListenerStub.withArgs('message').callCount).to.equal(2);
+        expect(messageHandler).to.not.equal(firstHandler);
+      } finally {
+        removeEventListenerSpy.restore();
+      }
+    });
+
+    it('should keep separate pending listeners per storage', () => {
+      const otherStorage = { setDataInLocalStorage: sinon.stub() };
+      const handlers = [];
+      addEventListenerStub.callsFake((type, handler) => {
+        if (type === 'message') {
+          handlers.push(handler);
+          messageHandler = handler;
+        }
+      });
+
+      equativUtils.handleCookieSync({ iframeEnabled: true }, SAMPLE_RESPONSE, {}, 73, storage);
+      equativUtils.handleCookieSync({ iframeEnabled: true }, SAMPLE_RESPONSE, {}, 73, otherStorage);
+
+      expect(handlers).to.have.lengthOf(2);
+      handlers[0]({ origin: 'https://apps.smartadserver.com', data: { action: 'getConsent' } });
+    });
+
+    it('should not throw when consent data is missing', () => {
+      equativUtils.handleCookieSync({ iframeEnabled: true }, SAMPLE_RESPONSE, undefined, 73, storage);
+
+      const postMessage = sinon.stub();
+      expect(() => messageHandler({
+        origin: 'https://apps.smartadserver.com',
+        data: { action: 'getConsent', id: 'y' },
+        source: { postMessage }
+      })).to.not.throw();
+      sinon.assert.calledWithMatch(postMessage, { action: 'consentResponse', id: 'y', consents: undefined });
+    });
+
+    it('should ignore messages without data', () => {
+      equativUtils.handleCookieSync({ iframeEnabled: true }, SAMPLE_RESPONSE, {}, 73, storage);
+      expect(() => messageHandler({ origin: 'https://apps.smartadserver.com', data: null })).to.not.throw();
     });
   });
 });
