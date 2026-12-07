@@ -1,5 +1,5 @@
 import { expect } from 'chai';
-import { spec, cpmAdjustment, addViewabilityToImp, shouldAddDealTargeting } from 'modules/pubmaticBidAdapter.js';
+import { spec, cpmAdjustment, shouldAddDealTargeting } from 'modules/pubmaticBidAdapter.js';
 import * as utils from 'src/utils.js';
 import { bidderSettings } from 'src/bidderSettings.js';
 import { config } from 'src/config.js';
@@ -517,6 +517,20 @@ describe('PubMatic adapter', () => {
         expect(imp[0].ext).to.not.have.property('ae');
         expect(imp[0].ext).to.not.have.property('igs');
         expect(imp[0].ext).to.not.have.property('paapi');
+      });
+
+      it('should not add viewability to imp.ext even when the ad unit element is in the DOM', () => {
+        const element = document.createElement('div');
+        element.id = validBidRequests[0].adUnitCode;
+        document.body.appendChild(element);
+        try {
+          const request = spec.buildRequests(validBidRequests, bidderRequest);
+          const { imp } = request?.data;
+          expect(imp[0]).to.have.property('banner');
+          expect(imp[0].ext).to.not.have.property('viewability');
+        } finally {
+          document.body.removeChild(element);
+        }
       });
 
       it('should add bidfloor if kadfloor is present in parameters', () => {
@@ -1867,65 +1881,5 @@ describe('PubMatic adapter', () => {
     }
     // The impression-level bidfloor should match the banner floor (2.5)
     expect(builtImp.bidfloor).to.equal(2.5);
-  });
-});
-
-describe('addViewabilityToImp', () => {
-  let imp;
-  let element;
-  let originalGetElementById;
-  let originalVisibilityState;
-  let sandbox;
-
-  beforeEach(() => {
-    sandbox = sinon.createSandbox();
-    imp = { ext: {} };
-    element = document.createElement('div');
-    element.id = 'Div1';
-    document.body.appendChild(element);
-    originalGetElementById = document.getElementById;
-    sandbox.stub(document, 'getElementById').callsFake(id => id === 'Div1' ? element : null);
-    originalVisibilityState = document.visibilityState;
-    Object.defineProperty(document, 'visibilityState', {
-      value: 'visible',
-      configurable: true
-    });
-    sandbox.stub(utils, 'getWindowTop').returns(window);
-  });
-
-  afterEach(() => {
-    sandbox.restore();
-    document.body.removeChild(element);
-    Object.defineProperty(document, 'visibilityState', {
-      value: originalVisibilityState,
-      configurable: true
-    });
-    document.getElementById = originalGetElementById;
-  });
-
-  it('should add viewability to imp.ext when measurable', () => {
-    addViewabilityToImp(imp, { adUnitCode: 'Div1' }, { w: 300, h: 250 });
-    expect(imp.ext).to.have.property('viewability');
-  });
-
-  it('should set viewability amount to "na" if not measurable (e.g., in iframe)', () => {
-    sandbox.stub(utils, 'inIframe').returns(true);
-    addViewabilityToImp(imp, { adUnitCode: 'Div1' }, { w: 300, h: 250 });
-    expect(imp.ext).to.have.property('viewability');
-    expect(imp.ext.viewability.amount).to.equal('na');
-  });
-
-  it('should not add viewability if element is not found', () => {
-    document.getElementById.restore();
-    sandbox.stub(document, 'getElementById').returns(null);
-    addViewabilityToImp(imp, { adUnitCode: 'Div1' }, { w: 300, h: 250 });
-    expect(imp.ext).to.not.have.property('viewability');
-  });
-
-  it('should create imp.ext if not present', () => {
-    imp = {};
-    addViewabilityToImp(imp, { adUnitCode: 'Div1' }, { w: 300, h: 250 });
-    expect(imp.ext).to.exist;
-    expect(imp.ext).to.have.property('viewability');
   });
 });

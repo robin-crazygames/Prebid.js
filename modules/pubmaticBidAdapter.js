@@ -1,9 +1,8 @@
-import { logWarn, isStr, isArray, deepAccess, deepSetValue, isBoolean, isInteger, logInfo, logError, deepClone, uniques, generateUUID, isPlainObject, isFn, getWindowTop } from '../src/utils.js';
+import { logWarn, isStr, isArray, deepAccess, deepSetValue, isBoolean, isInteger, logInfo, logError, deepClone, uniques, generateUUID, isPlainObject, isFn } from '../src/utils.js';
 import { registerBidder } from '../src/adapters/bidderFactory.js';
 import { BANNER, VIDEO, NATIVE } from '../src/mediaTypes.js';
 import { config } from '../src/config.js';
 import { Renderer } from '../src/Renderer.js';
-import { isViewabilityMeasurable, getViewability } from '../libraries/percentInView/percentInView.js';
 import { bidderSettings } from '../src/bidderSettings.js';
 import { ortbConverter } from '../libraries/ortbConverter/converter.js';
 import { NATIVE_ASSET_TYPES, NATIVE_IMAGE_TYPES, PREBID_NATIVE_DATA_KEYS_TO_ORTB, NATIVE_KEYS_THAT_ARE_NOT_ASSETS, NATIVE_KEYS } from '../src/constants.js';
@@ -98,7 +97,6 @@ const converter = ortbConverter({
     if (imp.hasOwnProperty('banner')) updateBannerImp(imp.banner, adSlot);
     if (imp.hasOwnProperty('video')) updateVideoImp(mediaTypes?.video, adUnitCode, imp);
     if (imp.hasOwnProperty('native')) updateNativeImp(imp, bidRequest.nativeParams);
-    if (imp.hasOwnProperty('banner') || imp.hasOwnProperty('video')) addViewabilityToImp(imp, bidRequest, bidRequest?.sizes);
     if (pmzoneid) imp.ext.pmZoneId = pmzoneid;
     setImpTagId(imp, adSlot.trim(), hashedKey);
     setImpFields(imp);
@@ -695,47 +693,6 @@ const _handleCustomParams = (params, conf) => {
     }
   });
   return conf;
-};
-
-/**
- * Gets the minimum size from an array of sizes
- * @param {Array} sizes - Array of size objects with w and h properties
- * @returns {Object} The smallest size object
- */
-function _getMinSize(sizes) {
-  return (!sizes || !sizes.length ? { w: 0, h: 0 } : sizes.reduce((min, size) => size.h * size.w < min.h * min.w ? size : min, sizes[0]));
-}
-
-/**
- * Measures viewability for an element and adds it to the imp object at the ext level
- * @param {Object} imp - The impression object
- * @param {Object} bidRequest - The bid request for element identification
- * @param {Object} sizes - Sizes object with width and height properties
- */
-export const addViewabilityToImp = (imp, bidRequest, sizes) => {
-  let elementSize = { w: 0, h: 0 };
-
-  if (imp.video?.w > 0 && imp.video?.h > 0) {
-    elementSize.w = imp.video.w;
-    elementSize.h = imp.video.h;
-  } else {
-    elementSize = _getMinSize(sizes);
-  }
-  const element = getAdUnitElement(bidRequest);
-  if (!element) return;
-
-  const viewabilityAmount = isViewabilityMeasurable(element)
-    ? getViewability(element, getWindowTop(), elementSize)
-    : 'na';
-
-  if (!imp.ext) {
-    imp.ext = {};
-  }
-
-  // Add viewability data at the imp.ext level
-  imp.ext.viewability = {
-    amount: isNaN(viewabilityAmount) ? viewabilityAmount : Math.round(viewabilityAmount)
-  };
 };
 
 export const spec = {
