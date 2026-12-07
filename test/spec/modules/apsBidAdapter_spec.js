@@ -571,6 +571,64 @@ describe('apsBidAdapter', () => {
           `aaxResponse: '${expectedEncodedResponse}'`
         );
       });
+
+      it('should produce the exact creative script for a bid', () => {
+        const result = spec.interpretResponse(response, request);
+
+        expect(result[0].ad).to.equal(`<script src="https://client.aps.amazon-adsystem.com/prebid-creative.js"></script>
+<script>
+  const accountID = 'test-account';
+  window._aps = window._aps || new Map();
+  if (!window._aps.has(accountID)) {
+    window._aps.set(accountID, { queue: [], store: new Map([['listeners', new Map()]]) });
+  }
+  window._aps.get(accountID).queue.push(
+    new CustomEvent('prebid/creative/render', {
+      detail: {
+        aaxResponse: '${btoa(JSON.stringify(response.body))}',
+        seatBidId: ${JSON.stringify(result[0].seatBidId)}
+      }
+    })
+  );
+</script>`);
+      });
+
+      describe('with multiple bids', () => {
+        let btoaSpy;
+
+        beforeEach(() => {
+          const firstBid = response.body.seatbid[0].bid[0];
+          response.body.seatbid[0].bid.push({ ...firstBid, id: 'second-bid', adid: 'second-adid', price: 4.5 });
+          btoaSpy = sinon.spy(window, 'btoa');
+        });
+
+        afterEach(() => {
+          btoaSpy.restore();
+        });
+
+        it('should encode the response only once and embed it in every non-video creative', () => {
+          const expectedEncodedResponse = btoa(JSON.stringify(response.body));
+          btoaSpy.resetHistory();
+
+          const result = spec.interpretResponse(response, request);
+
+          expect(result).to.have.length(2);
+          expect(btoaSpy.callCount).to.equal(1);
+          result.forEach((bid) => {
+            expect(bid.ad).to.include(`aaxResponse: '${expectedEncodedResponse}'`);
+            expect(bid.ad).to.include(`seatBidId: ${JSON.stringify(bid.seatBidId)}`);
+          });
+        });
+
+        it('should not encode the response when all bids are video', () => {
+          response.body.seatbid[0].bid.forEach((bid) => { bid.mtype = 2; });
+
+          const result = spec.interpretResponse(response, request);
+
+          expect(result).to.have.length(2);
+          expect(btoaSpy.called).to.be.false;
+        });
+      });
     });
   });
 

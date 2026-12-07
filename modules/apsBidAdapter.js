@@ -288,6 +288,11 @@ export const spec = {
       const creativeUrl =
         config.readConfig('aps.creativeURL') || DEFAULT_PREBID_CREATIVE_JS_URL;
 
+      // The full response is embedded in every non-video creative; serialize and encode it at most once.
+      let encodedResponse;
+      const getEncodedResponse = () =>
+        (encodedResponse ??= btoa(JSON.stringify(response.body)));
+
       interpretedResponse.bids.forEach((bid) => {
         if (bid.mediaType !== VIDEO) {
           delete bid.ad;
@@ -301,7 +306,7 @@ export const spec = {
   window._aps.get(accountID).queue.push(
     new CustomEvent('prebid/creative/render', {
       detail: {
-        aaxResponse: '${btoa(JSON.stringify(response.body))}',
+        aaxResponse: '${getEncodedResponse()}',
         seatBidId: ${JSON.stringify(bid.seatBidId)}
       }
     })
