@@ -242,7 +242,7 @@ function slotParams(bidRequest, bidderRequests) {
   if (bidFloor) {
     params.bidfloor = bidFloor;
   }
-  const coordinates = getCoordinates(bidRequest);
+  const coordinates = config.getConfig('medianet.slotPosition') === false ? null : getCoordinates(bidRequest);
   if (coordinates && params.banner && params.banner.length !== 0) {
     const normCoordinates = normalizeCoordinates(coordinates);
     params.ext.coordinates = normCoordinates;

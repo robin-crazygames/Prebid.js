@@ -1910,6 +1910,36 @@ describe('Media.net bid adapter', function () {
       expect(data.imp[1].ext).to.not.have.ownPropertyDescriptor('viewability');
       expect(data.imp[1].ext.visibility).to.equal(0);
     });
+    it('should not measure the slot when slotPosition is false', function () {
+      config.setConfig({ medianet: { slotPosition: false } });
+      try {
+        const getBoundingClientRect = sinon.stub().returns({ top: 800, left: 800, bottom: 1050, right: 1050 });
+        elementStub.returns({ getBoundingClientRect });
+        const bidReq = spec.buildRequests(VALID_BID_REQUEST, VALID_AUCTIONDATA);
+        const data = JSON.parse(bidReq.data);
+        sinon.assert.notCalled(elementStub);
+        sinon.assert.notCalled(getBoundingClientRect);
+        data.imp.forEach(imp => {
+          expect(imp.ext).to.not.have.property('coordinates');
+          expect(imp.ext).to.not.have.property('viewability');
+          expect(imp.ext.visibility).to.equal(0);
+        });
+      } finally {
+        config.resetConfig();
+      }
+    });
+    it('should measure the slot when slotPosition is true', function () {
+      config.setConfig({ medianet: { slotPosition: true } });
+      try {
+        elementStub.returns({ getBoundingClientRect: () => ({ top: 800, left: 800, bottom: 1050, right: 1050 }) });
+        const bidReq = spec.buildRequests(VALID_BID_REQUEST, VALID_AUCTIONDATA);
+        const data = JSON.parse(bidReq.data);
+        expect(data.imp[0].ext.visibility).to.equal(1);
+        expect(data.imp[0].ext).to.have.property('coordinates');
+      } finally {
+        config.resetConfig();
+      }
+    });
     it('slot visibility should be calculable even in case of adUnitPath', function () {
       const code = '/19968336/header-bid-tag-0';
       const divId = 'div-gpt-ad-1460505748561-0';

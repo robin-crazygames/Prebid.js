@@ -35,6 +35,26 @@ var adUnits = [{
 }];
 ```
 
+# Configuration
+
+## Disabling slot position measurement
+
+By default the adapter measures each ad slot's position (`getBoundingClientRect`) when building
+requests, to send slot coordinates and above/below-the-fold visibility. This forces a layout. Publishers
+can skip it:
+
+```javascript
+pbjs.setConfig({
+  medianet: {
+    slotPosition: false
+  }
+});
+```
+
+With this set, slot coordinates and viewability are not sent and visibility is reported as not
+determined (`0`), the same as when the slot element is not on the page. This also applies to the
+`trustedstack` alias.
+
 # Ad Unit and Setup: For Testing (Banner)
 
 ```html
