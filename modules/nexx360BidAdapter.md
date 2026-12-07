@@ -55,3 +55,20 @@ var adUnits = [
         }]
     };
 ```
+
+# Configuration
+
+## Disabling slot size measurement
+
+By default the adapter looks up each ad unit's slot element (`params.divId`, or the ad unit code) and
+measures it with `getBoundingClientRect`, sending its size and CSS max size in `imp.ext.dimensions`. This
+forces a layout. Publishers can skip it per bidder; `divId` is still sent:
+
+```javascript
+pbjs.setBidderConfig({
+  bidders: ['nexx360'], // or an alias, e.g. 'revenuemaker'
+  config: {
+    slotDimensionsEnabled: false
+  }
+});
+```

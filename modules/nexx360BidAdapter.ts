@@ -3,6 +3,7 @@ import { getStorageManager } from '../src/storageManager.js';
 import { AdapterRequest, BidderSpec, registerBidder } from '../src/adapters/bidderFactory.js';
 import { BANNER, NATIVE, VIDEO } from '../src/mediaTypes.js';
 import { ortbConverter } from '../libraries/ortbConverter/converter.js';
+import { config } from '../src/config.js';
 
 import { interpretResponse, enrichImp, enrichRequest, getAmxId, getGzipSetting as libGetGzipSetting, getLocalStorageFunctionGenerator, getUserSyncs, Nexx360AdapterRequest } from '../libraries/nexx360Utils/index.js';
 import { getBoundingClientRect } from '../libraries/boundingClientRect/boundingClientRect.js';
@@ -72,6 +73,11 @@ export const getNexx360LocalStorage = getLocalStorageFunctionGenerator<{ nexx360
 
 export const getGzipSetting = (bidderCode: string = BIDDER_CODE): boolean => libGetGzipSetting(bidderCode, false);
 
+export const getSlotDimensionsSetting = (bidderCode: string = BIDDER_CODE): boolean => {
+  const enabled = config.getBidderConfig()[bidderCode]?.slotDimensionsEnabled;
+  return enabled !== false && enabled !== 'false';
+};
+
 const converter = ortbConverter({
   context: {
     netRevenue: true, // or false if your adapter should set bidResponse.netRevenue = false
@@ -81,7 +87,9 @@ const converter = ortbConverter({
     let imp:ORTBImp = buildImp(bidRequest, context);
     imp = enrichImp(imp, bidRequest);
     const divId = bidRequest.params.divId || bidRequest.adUnitCode;
-    const slotEl:HTMLElement | null = typeof divId === 'string' ? document.getElementById(divId) : null;
+    const slotEl:HTMLElement | null = typeof divId === 'string' && getSlotDimensionsSetting(bidRequest.bidder)
+      ? document.getElementById(divId)
+      : null;
     if (slotEl) {
       const { width, height } = getBoundingClientRect(slotEl);
       deepSetValue(imp, 'ext.dimensions.slotW', width);

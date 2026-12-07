@@ -1,6 +1,6 @@
 import { expect } from 'chai';
 import {
-  spec, STORAGE, getNexx360LocalStorage, getGzipSetting,
+  spec, STORAGE, getNexx360LocalStorage, getGzipSetting, getSlotDimensionsSetting,
 } from 'modules/nexx360BidAdapter.js';
 import sinon from 'sinon';
 import { getAmxId } from '../../../libraries/nexx360Utils/index.js';
@@ -263,6 +263,29 @@ describe('Nexx360 bid adapter tests', () => {
     });
   });
 
+  describe('getSlotDimensionsSetting', () => {
+    afterEach(() => {
+      config.resetConfig();
+    });
+
+    it('defaults to true', () => {
+      expect(getSlotDimensionsSetting()).to.equal(true);
+    });
+
+    it('returns false when bidder config slotDimensionsEnabled is false or "false"', () => {
+      config.setBidderConfig({ bidders: ['nexx360'], config: { slotDimensionsEnabled: false } });
+      expect(getSlotDimensionsSetting()).to.equal(false);
+      config.setBidderConfig({ bidders: ['nexx360'], config: { slotDimensionsEnabled: 'false' } });
+      expect(getSlotDimensionsSetting()).to.equal(false);
+    });
+
+    it('reads the config of the passed alias bidder code', () => {
+      config.setBidderConfig({ bidders: ['revenuemaker'], config: { slotDimensionsEnabled: false } });
+      expect(getSlotDimensionsSetting('revenuemaker')).to.equal(false);
+      expect(getSlotDimensionsSetting('nexx360')).to.equal(true);
+    });
+  });
+
   describe('buildRequests()', () => {
     before(() => {
       const documentStub = sandbox.stub(document, 'getElementById');
@@ -456,6 +479,37 @@ describe('Nexx360 bid adapter tests', () => {
           },
         };
         expect(requestContent).to.be.eql(expectedRequest);
+      });
+
+      describe('slotDimensionsEnabled bidder config', () => {
+        afterEach(() => {
+          config.resetConfig();
+        });
+
+        it('does not measure the slot but still sends divId when disabled', () => {
+          config.setBidderConfig({ bidders: ['nexx360'], config: { slotDimensionsEnabled: false } });
+          document.getElementById.resetHistory();
+          const displayBids = structuredClone(sampleBids);
+          displayBids[0].mediaTypes = { banner: { sizes: [[300, 250]] } };
+          const request = spec.buildRequests(displayBids, bidderRequest);
+          sinon.assert.notCalled(document.getElementById);
+          expect(request.data.imp[0].ext).to.not.have.property('dimensions');
+          expect(request.data.imp[0].ext.nexx360.divId).to.equal('div-1');
+          expect(request.data.imp[0].ext.divId).to.equal('div-1');
+        });
+
+        it('measures the slot when the config is unrelated to this bidder', () => {
+          config.setBidderConfig({ bidders: ['revenuemaker'], config: { slotDimensionsEnabled: false } });
+          const displayBids = structuredClone(sampleBids);
+          displayBids[0].mediaTypes = { banner: { sizes: [[300, 250]] } };
+          const request = spec.buildRequests(displayBids, bidderRequest);
+          expect(request.data.imp[0].ext.dimensions).to.eql({
+            slotW: 200,
+            slotH: 250,
+            cssMaxW: '400px',
+            cssMaxH: '350px',
+          });
+        });
       });
 
       if (FEATURES.VIDEO) {
