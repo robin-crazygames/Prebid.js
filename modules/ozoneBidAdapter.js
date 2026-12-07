@@ -2,6 +2,7 @@ import {
   deepAccess,
   deepClone,
   deepSetValue,
+  debugTurnedOn,
   generateUUID,
   getBidIdParameter,
   isArray,
@@ -78,7 +79,7 @@ export const spec = {
    */
   isBidRequestValid(bid) {
     const vf = 'VALIDATION FAILED';
-    logInfo('isBidRequestValid : ', config.getConfig(), bid);
+    if (debugTurnedOn()) logInfo('isBidRequestValid : ', config.getConfig(), bid);
     const adUnitCode = bid.adUnitCode;
     const err1 = `${vf} : missing {param} : siteId, placementId and publisherId are REQUIRED`;
     if (!(getBidIdParameter('placementId', bid.params))) {
@@ -143,11 +144,11 @@ export const spec = {
     return placementId.toString().match(/^[0-9]{10}$/);
   },
   buildRequests(validBidRequests, bidderRequest) {
-    logInfo('**TESTING CONFIG', config.getConfig());
+    if (debugTurnedOn()) logInfo('**TESTING CONFIG', config.getConfig());
     this.propertyBag.buildRequestsStart = new Date().getTime();
     const bidderKey = BIDDER_CODE;
     const prefix = KEY_PREFIX;
-    logInfo(`buildRequests time: ${this.propertyBag.buildRequestsStart} v ${OZONEVERSION} validBidRequests`, deepClone(validBidRequests), 'bidderRequest', deepClone(bidderRequest));
+    if (debugTurnedOn()) logInfo(`buildRequests time: ${this.propertyBag.buildRequestsStart} v ${OZONEVERSION} validBidRequests`, deepClone(validBidRequests), 'bidderRequest', deepClone(bidderRequest));
     if (this.blockTheRequest()) {
       return [];
     }
@@ -393,7 +394,7 @@ export const spec = {
         bidderRequest: bidderRequest
       };
       this.propertyBag.buildRequestsEnd = new Date().getTime();
-      logInfo(`buildRequests going to return for single at time ${this.propertyBag.buildRequestsEnd} (took ${this.propertyBag.buildRequestsEnd - this.propertyBag.buildRequestsStart}ms): `, deepClone(ret));
+      if (debugTurnedOn()) logInfo(`buildRequests going to return for single at time ${this.propertyBag.buildRequestsEnd} (took ${this.propertyBag.buildRequestsEnd - this.propertyBag.buildRequestsStart}ms): `, deepClone(ret));
       return ret;
     }
     const arrRet = tosendtags.map(imp => {
@@ -435,7 +436,7 @@ export const spec = {
     if (mediaTypesSizes.native) {
       ret.native = bidRequestRef.getFloor({ mediaType: 'native', currency: 'USD', size: mediaTypesSizes.native[0] });
     }
-    logInfo('getFloorObjectForAuction returning : ', deepClone(ret));
+    if (debugTurnedOn()) logInfo('getFloorObjectForAuction returning : ', deepClone(ret));
     return ret;
   },
   interpretResponse(serverResponse, request) {
@@ -443,7 +444,7 @@ export const spec = {
     const bidderKey = BIDDER_CODE;
     const prefix = KEY_PREFIX;
     logInfo(`interpretResponse time: ${startTime} . Time between buildRequests done and interpretResponse start was ${startTime - this.propertyBag.buildRequestsEnd}ms`);
-    logInfo(`serverResponse, request`, deepClone(serverResponse), deepClone(request));
+    if (debugTurnedOn()) logInfo(`serverResponse, request`, deepClone(serverResponse), deepClone(request));
     serverResponse = serverResponse.body || {};
     const aucId = serverResponse.id;
     if (!serverResponse.hasOwnProperty('seatbid')) {
@@ -505,7 +506,7 @@ export const spec = {
         adserverTargeting = Object.assign(adserverTargeting, deepAccess(thisBid, 'ext.prebid.targeting', {}));
         if (enhancedAdserverTargeting) {
           const allBidsForThisBidid = ozoneGetAllBidsForBidId(thisBid.bidId, serverResponse.seatbid, defaultWidth, defaultHeight);
-          logInfo('Going to iterate allBidsForThisBidId', deepClone(allBidsForThisBidid));
+          if (debugTurnedOn()) logInfo('Going to iterate allBidsForThisBidId', deepClone(allBidsForThisBidid));
           Object.keys(allBidsForThisBidid).forEach((seat, index, ar2) => {
             logInfo(`adding adserverTargeting for ${seat} for bidId ${thisBid.bidId}`);
             adserverTargeting[prefix + '_' + seat] = seat;
@@ -577,7 +578,7 @@ export const spec = {
     let ret = arrAllBids;
     const endTime = new Date().getTime();
     logInfo(`interpretResponse going to return at time ${endTime} (took ${endTime - startTime}ms) Time from buildRequests Start -> interpretRequests End = ${endTime - this.propertyBag.buildRequestsStart}ms`);
-    logInfo('will return: ', deepClone(ret));
+    if (debugTurnedOn()) logInfo('will return: ', deepClone(ret));
     return ret;
   },
   setBidMediaTypeIfNotExist(thisBid, mediaType) {
@@ -835,7 +836,7 @@ export const spec = {
   }
 };
 export function injectAdIdsIntoAllBidResponses(seatbid) {
-  logInfo('injectAdIdsIntoAllBidResponses', deepClone(seatbid));
+  if (debugTurnedOn()) logInfo('injectAdIdsIntoAllBidResponses', deepClone(seatbid));
   for (let i = 0; i < seatbid.length; i++) {
     const sb = seatbid[i];
     for (let j = 0; j < sb.bid.length; j++) {
@@ -987,7 +988,7 @@ function newRenderer(adUnitCode, rendererOptions = {}) {
   return rendererInstance;
 }
 function outstreamRender(bid) {
-  logInfo('outstreamRender got', deepClone(bid));
+  if (debugTurnedOn()) logInfo('outstreamRender got', deepClone(bid));
   bid.renderer.push(() => {
     logInfo('outstreamRender: Going to execute window.ozoneVideo.outstreamRender');
     window.ozoneVideo.outstreamRender(bid);

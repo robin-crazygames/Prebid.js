@@ -3410,6 +3410,49 @@ describe('ozone Adapter', function () {
       config.resetConfig();
     });
   });
+  describe('debug-only logging', function () {
+    let logInfoStub;
+    beforeEach(function () {
+      config.resetConfig();
+      logInfoStub = sinon.stub(utils, 'logInfo');
+    });
+    afterEach(function () {
+      logInfoStub.restore();
+      config.resetConfig();
+    });
+    function runAuction() {
+      const request = spec.buildRequests(validBidRequests, validBidderRequest);
+      const response = JSON.parse(JSON.stringify(validResponse));
+      spec.interpretResponse(response, request);
+      return { request, response };
+    }
+    function findLog(firstArg) {
+      return logInfoStub.getCalls().find(c => typeof c.args[0] === 'string' && c.args[0].startsWith(firstArg));
+    }
+    // these log calls carry deep clones (or full config) as arguments; when debug is off they must not be
+    // made at all, which guarantees their (expensive) arguments are not evaluated either
+    const EXPENSIVE_LOGS = ['**TESTING CONFIG', 'buildRequests time: ', 'buildRequests going to return for single', 'serverResponse, request', 'will return: ', 'injectAdIdsIntoAllBidResponses'];
+    it('should not evaluate expensive log arguments when debug is off', function () {
+      config.setConfig({ debug: false });
+      runAuction();
+      EXPENSIVE_LOGS.forEach(msg => expect(findLog(msg), msg).to.not.exist);
+    });
+    it('should still log deep clones of request/response objects when debug is on', function () {
+      config.setConfig({ debug: true });
+      const { request, response } = runAuction();
+      EXPENSIVE_LOGS.forEach(msg => expect(findLog(msg), msg).to.exist);
+      const reqLog = findLog('buildRequests time: ');
+      expect(reqLog.args[1]).to.deep.equal(validBidRequests);
+      expect(reqLog.args[1]).to.not.equal(validBidRequests);
+      expect(reqLog.args[3]).to.not.equal(validBidderRequest);
+      const singleLog = findLog('buildRequests going to return for single');
+      expect(singleLog.args[1]).to.not.equal(request);
+      expect(singleLog.args[1].data).to.equal(request.data);
+      const respLog = findLog('serverResponse, request');
+      expect(respLog.args[1]).to.not.equal(response);
+      expect(respLog.args[1].body.seatbid[0].bid[0].price).to.equal(validResponse.body.seatbid[0].bid[0].price);
+    });
+  });
   describe('userSyncs', function () {
     it('should fail gracefully if no server response', function () {
       const result = spec.getUserSyncs('bad', false, gdpr1);
