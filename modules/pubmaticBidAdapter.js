@@ -796,7 +796,6 @@ export const spec = {
     const { publisherId, profId, verId } = bidderRequest?.bids?.[0]?.params || {};
     pubId = publisherId?.trim() || getPublisherId(bidderRequest?.bids)?.trim();
     const wiid = generateUUID();
-    let bid;
     blockedIabCategories = [];
     allowedIabCategories = [];
     conf = {
@@ -809,9 +808,9 @@ export const spec = {
     };
     validBidRequests.forEach(originalBid => {
       originalBid.params.wiid = originalBid.params.wiid || bidderRequest.auctionId || wiid;
-      bid = deepClone(originalBid);
-      _handleCustomParams(bid.params, conf);
-      const { bcat, acat } = bid.params;
+      // read-only access: avoid deep-cloning the whole bid request (ortb2, eids, ...) per bid
+      _handleCustomParams(originalBid.params, conf);
+      const { bcat, acat } = originalBid.params;
       if (bcat) {
         blockedIabCategories = blockedIabCategories.concat(bcat);
       }

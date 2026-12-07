@@ -1139,6 +1139,43 @@ describe('PubMatic adapter', () => {
         });
       });
 
+      describe('BID REQUEST HANDLING', () => {
+        it('should not deep clone the bid requests', () => {
+          // a deep clone walks every enumerable property of the bid request; this probe records such a walk
+          const copiedValidBidRequests = utils.deepClone(validBidRequests);
+          let probeReads = 0;
+          Object.defineProperty(copiedValidBidRequests[0], 'cloneProbe', {
+            enumerable: true,
+            get: () => { probeReads++; return {}; }
+          });
+          spec.buildRequests(copiedValidBidRequests, bidderRequest);
+          expect(probeReads).to.equal(0);
+        });
+
+        it('should not mutate bid params other than wiid', () => {
+          const copiedValidBidRequests = utils.deepClone(validBidRequests);
+          copiedValidBidRequests[0].params.bcat = ['  IAB1  ', 'IAB2'];
+          copiedValidBidRequests[0].params.acat = ['  IAB3  '];
+          copiedValidBidRequests[0].params.kadpageurl = 'https://example.com/page';
+          const paramsBefore = utils.deepClone(copiedValidBidRequests[0].params);
+          spec.buildRequests(copiedValidBidRequests, bidderRequest);
+          expect(copiedValidBidRequests[0].params).to.deep.equal(paramsBefore);
+        });
+
+        it('should merge bcat and acat from all bid requests', () => {
+          const copiedValidBidRequests = [utils.deepClone(validBidRequests[0]), utils.deepClone(validBidRequests[0])];
+          copiedValidBidRequests[1].adUnitCode = 'Div2';
+          copiedValidBidRequests[1].bidId = 'bid-2';
+          copiedValidBidRequests[0].params.bcat = ['IAB1'];
+          copiedValidBidRequests[1].params.bcat = ['IAB2', 'IAB1'];
+          copiedValidBidRequests[0].params.acat = ['IAB3'];
+          copiedValidBidRequests[1].params.acat = ['IAB4'];
+          const request = spec.buildRequests(copiedValidBidRequests, bidderRequest);
+          expect(request.data.bcat).to.deep.equal(['IAB1', 'IAB2']);
+          expect(request.data.acat).to.deep.equal(['IAB3', 'IAB4']);
+        });
+      });
+
       describe('GDPR', () => {
         let copiedBidderRequest;
         beforeEach(() => {
